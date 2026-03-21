@@ -10,4 +10,6 @@ Under the repaired patient-level setting, a 1D CNN baseline already moved beyond
 
 Finally, we calibrated the tuned CNN+LSTM with temperature scaling. Ranking stayed unchanged, but test ECE dropped from 0.0497 to 0.0133, which means the output probabilities are now much more trustworthy.
 
-At this point, the project is not fully complete yet because uncertainty quantification is still missing. So the correct framing is that we now have a strong interim baseline with calibrated risk probabilities, and the next major milestone is to add UQ on top of this model.
+On top of that, we added a first uncertainty quantification stage with MC Dropout. Predictive entropy is currently the strongest uncertainty score, and it aligns well with future model errors, which means the model now has a useful error-awareness layer.
+
+At the same time, the current selective three-state triage rule is not yet robust on unseen patients, so the correct framing is that we now have a strong calibrated predictor plus first-stage UQ, while Deep Ensemble remains the next major milestone.

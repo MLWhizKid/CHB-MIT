@@ -52,6 +52,52 @@ const reliabilityPng = path.join(
   "calibration_auto",
   "reliability_diagram.png"
 );
+const uqCompare = JSON.parse(
+  fs.readFileSync(
+    path.join(
+      __dirname,
+      "..",
+      "..",
+      "runs",
+      "cnn_lstm_seq6_stride2_v1",
+      "uq_mcdropout_mc20_compare",
+      "uq_metrics.json"
+    ),
+    "utf8"
+  )
+);
+const uqTriage = JSON.parse(
+  fs.readFileSync(
+    path.join(
+      __dirname,
+      "..",
+      "..",
+      "runs",
+      "cnn_lstm_seq6_stride2_v1",
+      "uq_mcdropout_mc20_triage",
+      "uq_metrics.json"
+    ),
+    "utf8"
+  )
+);
+const uqComparisonPng = path.join(
+  __dirname,
+  "..",
+  "..",
+  "runs",
+  "cnn_lstm_seq6_stride2_v1",
+  "uq_mcdropout_mc20_compare",
+  "uq_comparison.png"
+);
+const triagePolicyPng = path.join(
+  __dirname,
+  "..",
+  "..",
+  "runs",
+  "cnn_lstm_seq6_stride2_v1",
+  "uq_mcdropout_mc20_triage",
+  "triage_policy.png"
+);
 
 function addBackground(slide) {
   slide.background = { color: COLORS.bg };
@@ -305,6 +351,24 @@ function createSlides() {
     },
   ];
   const cal = summary.models.cnnlstm_tuned_calibrated;
+  const uqScores = [
+    {
+      name: "Std of probabilities",
+      key: "std_probs",
+      error: uqCompare.uncertainty_scores.std_probs.error_detection.test,
+    },
+    {
+      name: "Predictive entropy",
+      key: "predictive_entropy",
+      error: uqCompare.uncertainty_scores.predictive_entropy.error_detection.test,
+    },
+    {
+      name: "Mutual information",
+      key: "mutual_information",
+      error: uqCompare.uncertainty_scores.mutual_information.error_detection.test,
+    },
+  ];
+  const triage = uqTriage.triage_policy;
 
   // Slide 1
   {
@@ -380,7 +444,7 @@ function createSlides() {
     );
 
     slide.addText(
-      "Interim bottom line: the current best version is a calibrated tuned CNN+LSTM. UQ is still pending, so this is a strong interim result rather than the final project endpoint.",
+      "Interim bottom line: the current best version is a calibrated tuned CNN+LSTM with first-stage UQ. Error-aware uncertainty is now in place, while Deep Ensemble remains the next major upgrade.",
       {
         x: 5.2,
         y: 5.42,
@@ -949,7 +1013,7 @@ function createSlides() {
     addHeader(
       slide,
       "7. Probability Calibration",
-      "Calibration is not uncertainty quantification. At this stage we are improving whether the probability values are numerically trustworthy, not yet measuring model uncertainty."
+      "Calibration and uncertainty quantification solve different problems: calibration improves numeric trustworthiness, while UQ tells us when the model may be wrong."
     );
     slide.addImage({
       path: path.join(assetsDir, "calibration_comparison.png"),
@@ -1034,7 +1098,279 @@ function createSlides() {
     const slide = pptx.addSlide();
     addHeader(
       slide,
-      "8. Recommended Speaking Version for the Team Update",
+      "8. Uncertainty Quantification: What Was Added",
+      "We now measure whether the model knows when it may be wrong. This is different from calibration, which only fixes the numeric meaning of probability values."
+    );
+    addPanel(slide, 0.72, 1.42, 5.45, 4.95);
+    slide.addText("MC Dropout pipeline", {
+      x: 0.98,
+      y: 1.7,
+      w: 2.2,
+      h: 0.2,
+      fontFace: "Aptos Display",
+      fontSize: 16,
+      bold: true,
+      color: COLORS.ink,
+      margin: 0,
+    });
+    const stages = [
+      { x: 1.0, y: 2.3, w: 1.45, h: 0.75, label: "Repeat forward pass\nwith dropout on", fill: COLORS.blueFill },
+      { x: 2.9, y: 2.3, w: 1.45, h: 0.75, label: "Collect a set of\nprobabilities", fill: COLORS.amberFill },
+      { x: 4.8, y: 2.3, w: 1.1, h: 0.75, label: "Compute UQ\nscores", fill: COLORS.greenFill },
+    ];
+    stages.forEach((s, idx) => {
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: s.x,
+        y: s.y,
+        w: s.w,
+        h: s.h,
+        rectRadius: 0.06,
+        fill: { color: s.fill },
+        line: { color: COLORS.line, pt: 1 },
+      });
+      slide.addText(s.label, {
+        x: s.x + 0.08,
+        y: s.y + 0.13,
+        w: s.w - 0.16,
+        h: 0.46,
+        fontFace: "Aptos",
+        fontSize: 10.5,
+        bold: true,
+        color: COLORS.ink,
+        align: "center",
+        valign: "mid",
+        margin: 0,
+      });
+      if (idx < stages.length - 1) {
+        slide.addShape(pptx.ShapeType.chevron, {
+          x: s.x + s.w + 0.16,
+          y: s.y + 0.22,
+          w: 0.26,
+          h: 0.26,
+          fill: { color: COLORS.muted },
+          line: { color: COLORS.muted, pt: 1 },
+        });
+      }
+    });
+    addBullets(
+      slide,
+      [
+        "The same tuned CNN+LSTM checkpoint is reused; the model itself is not retrained for this first UQ pass.",
+        "BatchNorm stays in evaluation mode while only dropout layers are re-activated during inference.",
+        "Each sample receives both an average risk probability and an uncertainty score.",
+        "The first practical question is simple: are incorrect predictions more uncertain than correct ones?",
+      ],
+      0.98,
+      3.45,
+      4.75,
+      10.8,
+      COLORS.body,
+      0.48
+    );
+
+    addPanel(slide, 6.45, 1.42, 6.15, 4.95);
+    drawTable(slide, {
+      x: 6.7,
+      y: 1.9,
+      colWidths: [1.55, 2.45, 1.35],
+      rowHeight: 0.56,
+      headers: ["Score", "Plain-English meaning", "Role"],
+      rows: [
+        [
+          { text: "Std of probs", bold: true },
+          { text: "How much the predicted probability shakes across stochastic passes", align: "left" },
+          { text: "Intuitive stability" },
+        ],
+        [
+          { text: "Predictive entropy", bold: true, fill: COLORS.greenFill, color: COLORS.teal },
+          { text: "How uncertain the final averaged prediction is", align: "left", fill: COLORS.greenFill },
+          { text: "Best current UQ score", fill: COLORS.greenFill, color: COLORS.teal, bold: true },
+        ],
+        [
+          { text: "Mutual information", bold: true, fill: COLORS.redFill, color: COLORS.red },
+          { text: "How much uncertainty appears to come from the model rather than the data", align: "left", fill: COLORS.redFill },
+          { text: "Most theory-heavy, weakest here", fill: COLORS.redFill, color: COLORS.red, bold: true },
+        ],
+      ],
+      title: "Three uncertainty scores compared",
+      note: "In this project, total predictive uncertainty was more useful than the pure epistemic-style decomposition.",
+    });
+    slide.addText(
+      "Current recommendation: use predictive entropy as the primary reporting score, keep std of probabilities as a secondary sanity check, and treat mutual information as supporting analysis.",
+      {
+        x: 6.72,
+        y: 5.48,
+        w: 5.45,
+        h: 0.42,
+        fontFace: "Aptos",
+        fontSize: 10.8,
+        color: COLORS.teal,
+        bold: true,
+        margin: 0,
+      }
+    );
+    addFooter(slide, 9, "Uncertainty Quantification");
+  }
+
+  // Slide 10
+  {
+    const slide = pptx.addSlide();
+    addHeader(
+      slide,
+      "9. UQ Results: Error-Aware Uncertainty Works",
+      "Green highlights the strongest uncertainty score. Red highlights the weakest. The key question is whether uncertainty aligns with actual model mistakes."
+    );
+    slide.addImage({
+      path: uqComparisonPng,
+      ...imageSizingContain(uqComparisonPng, 0.72, 1.58, 5.65, 4.88),
+    });
+
+    const errAuroc = uqScores.map((s) => s.error.error_detection_auroc);
+    const errAuprc = uqScores.map((s) => s.error.error_detection_auprc);
+    const correctMeans = uqScores.map((s) => s.error.mean_uncertainty_correct);
+    const incorrectMeans = uqScores.map((s) => s.error.mean_uncertainty_incorrect);
+    drawTable(slide, {
+      x: 6.55,
+      y: 1.62,
+      colWidths: [1.65, 1.05, 1.05, 1.05, 1.05],
+      rowHeight: 0.5,
+      headers: ["Score", "Err AUROC", "Err AUPRC", "Correct mean", "Incorrect mean"],
+      rows: uqScores.map((s, idx) => [
+        { text: s.name, align: "left", bold: true },
+        {
+          text: s.error.error_detection_auroc.toFixed(3),
+          fill: bestFill(errAuroc, idx),
+          color: bestFill(errAuroc, idx) === COLORS.redFill ? COLORS.red : COLORS.body,
+          bold: bestFill(errAuroc, idx) !== "FFFFFF",
+        },
+        {
+          text: s.error.error_detection_auprc.toFixed(3),
+          fill: bestFill(errAuprc, idx),
+          color: bestFill(errAuprc, idx) === COLORS.redFill ? COLORS.red : COLORS.body,
+          bold: bestFill(errAuprc, idx) !== "FFFFFF",
+        },
+        {
+          text: s.error.mean_uncertainty_correct.toFixed(4),
+          fill: bestFill(correctMeans, idx, false),
+          color: bestFill(correctMeans, idx, false) === COLORS.redFill ? COLORS.red : COLORS.body,
+          bold: bestFill(correctMeans, idx, false) !== "FFFFFF",
+        },
+        {
+          text: s.error.mean_uncertainty_incorrect.toFixed(4),
+          fill: bestFill(incorrectMeans, idx),
+          color: bestFill(incorrectMeans, idx) === COLORS.redFill ? COLORS.red : COLORS.body,
+          bold: bestFill(incorrectMeans, idx) !== "FFFFFF",
+        },
+      ]),
+      title: "Test-set error-detection comparison",
+      note: "A good uncertainty score should be larger on incorrect predictions than on correct ones, and should rank future mistakes above easy cases.",
+    });
+
+    addPanel(slide, 6.55, 4.6, 5.9, 1.86);
+    slide.addText("Interpretation", {
+      x: 6.8,
+      y: 4.86,
+      w: 1.8,
+      h: 0.18,
+      fontFace: "Aptos Display",
+      fontSize: 15,
+      bold: true,
+      color: COLORS.ink,
+      margin: 0,
+    });
+    addBullets(
+      slide,
+      [
+        "This is a positive UQ result: the model is not only producing a risk score, it is also signaling when that score is fragile.",
+        "Predictive entropy is the strongest score, which means total predictive uncertainty is currently more useful than a purer epistemic-only decomposition.",
+        "This supports error-awareness and downstream caution logic even before we build a final abstention policy.",
+      ],
+      6.8,
+      5.16,
+      5.05,
+      10.4,
+      COLORS.body,
+      0.42
+    );
+    addFooter(slide, 10, "UQ Results");
+  }
+
+  // Slide 11
+  {
+    const slide = pptx.addSlide();
+    addHeader(
+      slide,
+      "10. Selective Prediction / Triage Analysis",
+      "We tested a practical three-state policy: Alert, Review, and No Alert. The code works, but the current rule does not yet add held-out value."
+    );
+    slide.addImage({
+      path: triagePolicyPng,
+      ...imageSizingContain(triagePolicyPng, 0.74, 1.62, 5.35, 4.78),
+    });
+
+    drawTable(slide, {
+      x: 6.3,
+      y: 1.7,
+      colWidths: [1.25, 1.05, 1.0, 1.0, 1.0, 1.0],
+      rowHeight: 0.5,
+      headers: ["Split", "Alert P", "Alert R", "Alert F1", "Review rate", "Decision"],
+      rows: [
+        [
+          { text: "Validation", bold: true, fill: COLORS.greenFill },
+          { text: triage.val_selected.alert_precision.toFixed(3), fill: COLORS.greenFill, color: COLORS.teal, bold: true },
+          { text: triage.val_selected.alert_recall.toFixed(3), fill: COLORS.greenFill, color: COLORS.teal, bold: true },
+          { text: triage.val_selected.alert_f1.toFixed(3), fill: COLORS.greenFill, color: COLORS.teal, bold: true },
+          { text: triage.val_selected.review_rate.toFixed(3), fill: COLORS.greenFill, color: COLORS.teal, bold: true },
+          { text: "Looks usable", fill: COLORS.greenFill, color: COLORS.teal, bold: true },
+        ],
+        [
+          { text: "Test", bold: true, fill: COLORS.redFill },
+          { text: triage.test_selected.alert_precision.toFixed(3), fill: COLORS.redFill, color: COLORS.red, bold: true },
+          { text: triage.test_selected.alert_recall.toFixed(3), fill: COLORS.redFill, color: COLORS.red, bold: true },
+          { text: triage.test_selected.alert_f1.toFixed(3), fill: COLORS.redFill, color: COLORS.red, bold: true },
+          { text: triage.test_selected.review_rate.toFixed(3), fill: COLORS.redFill, color: COLORS.red, bold: true },
+          { text: "Collapses to baseline", fill: COLORS.redFill, color: COLORS.red, bold: true },
+        ],
+      ],
+      title: "Predictive-entropy triage rule",
+      note: "Probability threshold stays fixed. Only the uncertainty threshold is tuned on validation to avoid deleting large numbers of windows.",
+    });
+
+    addPanel(slide, 6.3, 3.8, 6.0, 2.55);
+    slide.addText("What this means in plain English", {
+      x: 6.55,
+      y: 4.05,
+      w: 3.2,
+      h: 0.2,
+      fontFace: "Aptos Display",
+      fontSize: 15,
+      bold: true,
+      color: COLORS.ink,
+      margin: 0,
+    });
+    addBullets(
+      slide,
+      [
+        "The current UQ can tell us when the model may be wrong in general, but it is not yet strong enough to create a stable third category on unseen patients.",
+        "The strongest evidence is simple: the selected test review rate is 0.000, so the deployed rule falls back to the original binary decision.",
+        "This is why the current UQ claim should focus on error detection, not on a final three-state deployment rule.",
+      ],
+      6.55,
+      4.35,
+      5.25,
+      10.4,
+      COLORS.body,
+      0.46
+    );
+    addFooter(slide, 11, "Selective Prediction");
+  }
+
+  // Slide 12
+  {
+    const slide = pptx.addSlide();
+    addHeader(
+      slide,
+      "11. Recommended Speaking Version for the Team Update",
       "This wording is designed to be honest, technically correct, and still strong enough for an interim project review."
     );
     addPanel(slide, 0.72, 1.45, 12.0, 4.95);
@@ -1052,24 +1388,24 @@ function createSlides() {
     const speech = [
       "We first audited the available repositories and confirmed that the earliest codebase behaved more like seizure detection than strict future seizure prediction.",
       "We then adopted a prediction-oriented preprocessing pipeline on the full CHB-MIT dataset, using 18 bipolar channels, 30-second windows, and a preictal definition of the 30 minutes before seizure onset.",
-      "In the first round of deep learning experiments, we found that the original patient split created a serious distribution mismatch between train and validation, so we repaired the split before tuning the model itself.",
-      "Under the repaired patient-level setting, a 1D CNN baseline already moved beyond random behavior. We then upgraded to CNN+LSTM and reduced sequence overlap, which produced the strongest held-out test result so far: AUROC 0.797, AUPRC 0.189, and F1 0.189.",
-      "Finally, we calibrated the tuned CNN+LSTM with temperature scaling. Ranking stayed unchanged, but test ECE dropped from 0.0497 to 0.0133, which means the output probabilities are now much more trustworthy.",
+      "After repairing a problematic patient split, we built a tuned CNN+LSTM that currently reaches AUROC 0.797 and AUPRC 0.189 on the held-out test patients.",
+      "We then calibrated the model with temperature scaling, which kept ranking quality unchanged but reduced test ECE from 0.0497 to 0.0133, making the probabilities much more trustworthy.",
+      "On top of that, we added a first uncertainty quantification stage with MC Dropout. Predictive entropy is currently the strongest UQ score and it aligns well with future model errors, although selective three-state triage is not yet robust on unseen patients.",
     ];
-    addBullets(slide, speech, 0.98, 2.12, 8.35, 11.8, COLORS.body, 0.64);
+    addBullets(slide, speech, 0.98, 2.12, 8.35, 11.3, COLORS.body, 0.6);
     slide.addShape(pptx.ShapeType.roundRect, {
-      x: 9.75,
+      x: 9.78,
       y: 1.95,
-      w: 2.4,
-      h: 3.6,
+      w: 2.45,
+      h: 3.62,
       rectRadius: 0.08,
       fill: { color: COLORS.blueFill },
       line: { color: COLORS.blue, pt: 1.2 },
     });
     slide.addText("One-line version", {
-      x: 10.05,
+      x: 10.06,
       y: 2.22,
-      w: 1.8,
+      w: 1.9,
       h: 0.18,
       fontFace: "Aptos Display",
       fontSize: 15,
@@ -1079,14 +1415,14 @@ function createSlides() {
       margin: 0,
     });
     slide.addText(
-      "Under a strict patient-level setting, we already have a seizure prediction model with near-0.80 held-out AUROC and calibrated risk probabilities; UQ is the next major missing component.",
+      "Under a strict patient-level setting, we now have a calibrated seizure prediction model and a first UQ layer that is useful for error awareness; Deep Ensemble is the next step for stronger uncertainty and triage.",
       {
         x: 10.0,
         y: 2.72,
-        w: 1.88,
-        h: 1.8,
+        w: 1.95,
+        h: 1.88,
         fontFace: "Aptos",
-        fontSize: 11.4,
+        fontSize: 11.0,
         color: COLORS.ink,
         bold: true,
         align: "center",
@@ -1094,15 +1430,15 @@ function createSlides() {
         margin: 0,
       }
     );
-    addFooter(slide, 9, "Team Update Script");
+    addFooter(slide, 12, "Team Update Script");
   }
 
-  // Slide 10
+  // Slide 13
   {
     const slide = pptx.addSlide();
     addHeader(
       slide,
-      "9. Current Limitations and Next Steps",
+      "12. Current Limitations and Next Steps",
       "Being explicit about what is not finished yet makes the current result more credible."
     );
     addPanel(slide, 0.75, 1.55, 5.9, 4.75);
@@ -1122,7 +1458,7 @@ function createSlides() {
       [
         "We still rely on a single patient-level split, so results can vary depending on which validation patients are chosen.",
         "There are only 24 independent patients and about 6% positive windows, which makes this a rare-event prediction task.",
-        "Calibration is complete, but uncertainty quantification has not yet been formally added.",
+        "MC Dropout now gives useful error-aware uncertainty, but the current triage rule does not yet form a stable third class on unseen patients.",
         "We avoided repeated test-set tuning, which keeps the test result cleaner but also means multi-seed and cross-validation are still worth adding.",
       ],
       1.02,
@@ -1149,8 +1485,8 @@ function createSlides() {
       slide,
       [
         "Treat the tuned calibrated CNN+LSTM as the current main model for reporting and discussion.",
-        "Run multiple seeds to confirm that the current result is not a favorable one-off fluctuation.",
-        "Add UQ on top of the calibrated model, with deep ensembles or MC Dropout as the first practical candidates.",
+        "Push the new UQ code and documentation so the full team can inspect the error-detection stage.",
+        "Train a Deep Ensemble next, then revisit three-state triage using stronger uncertainty estimates.",
         "If resources allow, prioritize more independent patients over merely creating denser windows from the same patients.",
       ],
       7.16,
@@ -1161,7 +1497,7 @@ function createSlides() {
       0.6
     );
     slide.addText(
-      "Recommended closing line: we already have a credible and extensible baseline, not just a single attractive number.",
+      "Recommended closing line: we already have a credible and extensible baseline plus a first useful UQ layer, not just a single attractive number.",
       {
         x: 0.98,
         y: 6.55,
@@ -1174,7 +1510,7 @@ function createSlides() {
         margin: 0,
       }
     );
-    addFooter(slide, 10, "Limitations & Next Steps");
+    addFooter(slide, 13, "Limitations & Next Steps");
   }
 }
 

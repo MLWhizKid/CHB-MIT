@@ -835,6 +835,172 @@ Recommended framing for the English deck:
 - The strongest current result is the calibrated tuned `CNN + LSTM`.
 - Uncertainty quantification is still pending, so the project should be described as strong-but-not-complete.
 
+## UQ Next Step
+
+Current UQ implementation status:
+
+- an `MC Dropout` evaluation script has been added at [uq_mcdropout.py](/E:/CHB-MIT/uq_mcdropout.py)
+- it reloads the current best `CNN + LSTM` checkpoint without retraining
+- it keeps `BatchNorm` in evaluation mode and activates only dropout layers during stochastic inference
+- it exports:
+  - mean probability,
+  - probability standard deviation,
+  - predictive entropy,
+  - expected entropy,
+  - mutual information
+- it also evaluates a first selective-prediction protocol by:
+  - choosing the classification threshold on validation,
+  - choosing uncertainty cutoffs on validation for several target coverages,
+  - applying the same uncertainty cutoffs to test
+
+Expected next deliverables after the first full run:
+
+- `uq_metrics.json`
+- `val_uq.csv`
+- `test_uq.csv`
+- `uq_summary.png`
+
+Interpretation target:
+
+- if uncertainty is meaningful, incorrect predictions should have higher uncertainty on average
+- if selective prediction is useful, metrics on the retained high-confidence subset should improve as coverage decreases
+
+### First Full MC Dropout Run
+
+Run:
+
+- checkpoint: [best_model.pt](/E:/CHB-MIT/runs/cnn_lstm_seq6_stride2_v1/best_model.pt)
+- UQ output dir: [uq_mcdropout_mc20](/E:/CHB-MIT/runs/cnn_lstm_seq6_stride2_v1/uq_mcdropout_mc20)
+- command setting: `mc_samples=20`, uncertainty score = `mutual_information`
+
+Headline results:
+
+- MC val AUROC: `0.7158`
+- MC val AUPRC: `0.1612`
+- MC test AUROC: `0.7854`
+- MC test AUPRC: `0.1825`
+- test error-detection AUROC: `0.7810`
+- test error-detection AUPRC: `0.3019`
+
+Interpretation:
+
+- `MC Dropout` does not improve ranking compared with the deterministic tuned model; that is not its main purpose.
+- The important signal is that test mean uncertainty is higher on incorrect predictions than on correct predictions:
+  - correct: `0.00120`
+  - incorrect: `0.00211`
+- error-detection `AUROC=0.7810` means uncertainty is meaningfully aligned with model mistakes.
+
+Selective prediction observation:
+
+- under the current single-threshold setup, lowering coverage improves `Brier` and slightly improves retained `AUROC`
+- however retained `AUPRC` and `F1` do not improve monotonically
+- likely reason:
+  - the most uncertain windows also contain a non-trivial share of hard positive examples
+  - a fixed classification threshold is being reused while class balance changes as coverage shrinks
+
+Current conclusion:
+
+- the first UQ step is successful enough to keep
+- the model now shows useful error-aware uncertainty
+- the selective-prediction policy still needs refinement before it becomes a strong final reporting result
+
+### Uncertainty-Score Comparison with Threshold Refit
+
+Run:
+
+- compare-all UQ output dir: [uq_mcdropout_mc20_compare](/E:/CHB-MIT/runs/cnn_lstm_seq6_stride2_v1/uq_mcdropout_mc20_compare)
+- comparison plot: [uq_comparison.png](/E:/CHB-MIT/runs/cnn_lstm_seq6_stride2_v1/uq_mcdropout_mc20_compare/uq_comparison.png)
+- command setting: `mc_samples=20`, uncertainty score = `all`
+
+What was changed in this run:
+
+- three uncertainty scores were compared:
+  - `std_probs`
+  - `predictive_entropy`
+  - `mutual_information`
+- for each target coverage, the classification threshold was re-fitted on the retained validation subset instead of being kept fixed
+
+Test-set error-detection comparison:
+
+- `predictive_entropy`: `AUROC=0.8616`, `AUPRC=0.4842`
+- `std_probs`: `AUROC=0.8423`, `AUPRC=0.4433`
+- `mutual_information`: `AUROC=0.7810`, `AUPRC=0.3019`
+
+Interpretation:
+
+- all three uncertainty scores are informative
+- `predictive_entropy` is currently the strongest score for identifying future model errors
+- `std_probs` is also strong and easier to explain
+- `mutual_information` is weaker in this project than the other two scores, although it still outperforms chance
+
+Selective-prediction result after threshold refit:
+
+- re-fitting the classification threshold on the retained validation subset did not produce a better retained test `AUPRC` than full coverage
+- for all three uncertainty scores, the best retained test `AUPRC` still occurred at `coverage=1.0`
+
+Current interpretation:
+
+- the uncertainty estimates are useful for error awareness
+- they are not yet translating into a clearly better abstention policy for the main prediction metric
+- therefore the current best next step is not more threshold tuning, but moving to the next UQ stage after documenting this result clearly
+
+Working recommendation:
+
+- use `predictive_entropy` as the primary uncertainty score for reporting
+- keep `std_probs` as a secondary sanity-check score
+- treat `mutual_information` as a supporting analysis rather than the main deployment score
+
+### Three-State Triage Policy
+
+Policy design:
+
+- keep the underlying predictor as a binary `CNN + LSTM`
+- do not retrain a separate 3-class model
+- add a decision layer on top of `MC Dropout` outputs:
+  - `Alert`: `mean_probability >= p_alert` and `predictive_entropy <= u_th`
+  - `Review`: `mean_probability >= p_alert` and `predictive_entropy > u_th`
+  - `No Alert`: `mean_probability < p_alert`
+
+Implementation note:
+
+- the probability threshold is kept at the calibrated `MC Dropout` decision threshold
+- only the uncertainty threshold is tuned on validation
+- this avoids the failure mode where selective prediction simply drops large numbers of samples
+
+Run:
+
+- output dir: [uq_mcdropout_mc20_triage](/E:/CHB-MIT/runs/cnn_lstm_seq6_stride2_v1/uq_mcdropout_mc20_triage)
+- triage figure: [triage_policy.png](/E:/CHB-MIT/runs/cnn_lstm_seq6_stride2_v1/uq_mcdropout_mc20_triage/triage_policy.png)
+- settings:
+  - uncertainty score = `predictive_entropy`
+  - `max_review_rate = 0.05`
+  - `min_alert_recall_fraction = 0.5`
+
+Validation selection result:
+
+- selected uncertainty threshold: `0.5109`
+- validation alert precision / recall / F1: `0.2221 / 0.3348 / 0.2670`
+- validation review rate: `0.0051`
+
+Test result:
+
+- test alert precision / recall / F1: `0.2295 / 0.1822 / 0.2031`
+- test alert / review / no-alert rates: `0.0505 / 0.0000 / 0.9495`
+
+Interpretation:
+
+- the triage policy is technically correct and reproducible
+- however, on held-out test data it collapses back to the baseline decision rule:
+  - no windows are routed to `Review`
+  - `Alert` metrics match the base `MC Dropout` classifier
+- this means the current `predictive_entropy` threshold does not create a useful deployment split across unseen patients
+
+Current decision:
+
+- keep the triage implementation as an analysis artifact
+- do not claim this triage rule as a final performance-improving result
+- the stronger current UQ result remains `error detection`, not `abstention`
+
 ## Update Policy
 
 This document should be updated whenever any of the following changes happen:
