@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CHB-MIT UQ Comparison Summary</title>
+  <style>
+    :root {
+      --bg: #f7f9fc;
+      --card: #ffffff;
+      --text: #1f2937;
+      --muted: #5b6472;
+      --line: #d8dee9;
+      --header: #1f3a5f;
+      --good-bg: #e8f7ee;
+      --good-text: #13795b;
+      --bad-bg: #fdeaea;
+      --bad-text: #c0392b;
+      --neutral-bg: #f3f5f8;
+      --neutral-text: #4b5563;
+      --accent: #4c6ef5;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 32px;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    .wrap {
+      max-width: 1400px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: 30px;
+      color: var(--header);
+    }
+
+    .subtitle {
+      margin: 0 0 24px;
+      color: var(--muted);
+      font-size: 15px;
+      line-height: 1.5;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 20px 22px;
+      margin-bottom: 18px;
+      box-shadow: 0 8px 24px rgba(31, 58, 95, 0.05);
+    }
+
+    h2 {
+      margin: 0 0 12px;
+      font-size: 22px;
+      color: var(--header);
+    }
+
+    p.note {
+      margin: 0 0 14px;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+
+    th, td {
+      border: 1px solid var(--line);
+      padding: 11px 12px;
+      text-align: center;
+      vertical-align: middle;
+    }
+
+    th {
+      background: #eef3f8;
+      color: var(--header);
+      font-weight: 700;
+    }
+
+    td.left, th.left {
+      text-align: left;
+    }
+
+    .good {
+      background: var(--good-bg);
+      color: var(--good-text);
+      font-weight: 700;
+    }
+
+    .bad {
+      background: var(--bad-bg);
+      color: var(--bad-text);
+      font-weight: 700;
+    }
+
+    .neutral {
+      background: var(--neutral-bg);
+      color: var(--neutral-text);
+    }
+
+    .small {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    ul {
+      margin: 10px 0 0 18px;
+      padding: 0;
+      color: var(--muted);
+      line-height: 1.6;
+    }
+
+    code {
+      background: #f2f4f8;
+      padding: 1px 5px;
+      border-radius: 6px;
+      font-family: Consolas, monospace;
+      font-size: 90%;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>CHB-MIT UQ Comparison Summary</h1>
+    <p class="subtitle">
+      Report-ready summary of main test results, calibration, MC Dropout uncertainty analysis, and Deep Ensemble uncertainty analysis.
+      Green means better and red means worse for that metric. For AUROC, AUPRC, and F1, higher is better. For Brier and ECE, lower is better.
+    </p>
+
+    <div class="card">
+      <h2>1. Was MC Dropout Used at Inference?</h2>
+      <table>
+        <thead>
+          <tr>
+            <th class="left">Result block</th>
+            <th>Uses MC Dropout at inference?</th>
+            <th class="left">Interpretation</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="left">Main selected model performance</td>
+            <td class="bad">No</td>
+            <td class="left">This is the standard deterministic single-model forward pass.</td>
+          </tr>
+          <tr>
+            <td class="left">Calibration results</td>
+            <td class="bad">No</td>
+            <td class="left">Calibration is a post-processing step on deterministic probabilities.</td>
+          </tr>
+          <tr>
+            <td class="left">MC Dropout UQ experiment</td>
+            <td class="good">Yes</td>
+            <td class="left">Uses 20 stochastic forward passes with dropout enabled at inference time.</td>
+          </tr>
+          <tr>
+            <td class="left">Deep Ensemble UQ experiment</td>
+            <td class="neutral">No (ensemble averaging)</td>
+            <td class="left">Uses 3 independently trained models and averages their outputs, not MC Dropout.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>2. Main Test-Set Comparison</h2>
+      <p class="note">
+        Comparison baseline is the deterministic tuned <code>CNN+LSTM</code>. Calibration row uses the same model plus temperature scaling.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th class="left">Pipeline</th>
+            <th>Inference type</th>
+            <th>Test AUROC</th>
+            <th>Test AUPRC</th>
+            <th>Test F1</th>
+            <th>Test Brier</th>
+            <th>Test ECE</th>
+            <th class="left">Reading</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="left">Tuned CNN + LSTM</td>
+            <td class="neutral">Deterministic</td>
+            <td class="neutral">0.797</td>
+            <td class="neutral">0.189</td>
+            <td class="neutral">0.189</td>
+            <td class="neutral">0.0602</td>
+            <td class="neutral">0.0497</td>
+            <td class="left">Main selected single-model baseline before calibration.</td>
+          </tr>
+          <tr>
+            <td class="left">Tuned + Calibration</td>
+            <td class="neutral">Deterministic + temperature scaling</td>
+            <td class="neutral">0.797</td>
+            <td class="neutral">0.189</td>
+            <td class="neutral">0.189</td>
+            <td class="good">0.0565</td>
+            <td class="good">0.0133</td>
+            <td class="left">Same ranking, much better probability reliability.</td>
+          </tr>
+          <tr>
+            <td class="left">Tuned + MC Dropout</td>
+            <td class="good">20 stochastic passes</td>
+            <td class="bad">0.785</td>
+            <td class="bad">0.182</td>
+            <td class="good">0.203</td>
+            <td class="good">0.0601</td>
+            <td class="neutral">-</td>
+            <td class="left">Useful for UQ analysis; not the final main-performance configuration.</td>
+          </tr>
+          <tr>
+            <td class="left">Deep Ensemble</td>
+            <td class="neutral">3-model averaging</td>
+            <td class="bad">0.787</td>
+            <td class="bad">0.167</td>
+            <td class="bad">0.020</td>
+            <td class="good">0.0577</td>
+            <td class="neutral">-</td>
+            <td class="left">Explored as a stronger UQ pipeline, but too conservative on held-out test.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>3. UQ Error-Detection Comparison</h2>
+      <p class="note">
+        These metrics answer: “Can uncertainty identify when the model is likely to be wrong?” The strongest result came from <code>MC Dropout + predictive_entropy</code>.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th class="left">Method</th>
+            <th>Uncertainty score</th>
+            <th>Error-det AUROC</th>
+            <th>Error-det AUPRC</th>
+            <th>Mean U(correct)</th>
+            <th>Mean U(incorrect)</th>
+            <th class="left">Reading</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="left">MC Dropout</td>
+            <td class="good">predictive_entropy</td>
+            <td class="good">0.862</td>
+            <td class="good">0.484</td>
+            <td class="neutral">0.066</td>
+            <td class="good">0.165</td>
+            <td class="left">Best overall UQ result; errors are clearly more uncertain than correct predictions.</td>
+          </tr>
+          <tr>
+            <td class="left">MC Dropout</td>
+            <td class="neutral">std_probs</td>
+            <td class="good">0.842</td>
+            <td class="good">0.443</td>
+            <td class="neutral">0.0056</td>
+            <td class="good">0.0127</td>
+            <td class="left">Second-best uncertainty score; also a strong error detector.</td>
+          </tr>
+          <tr>
+            <td class="left">MC Dropout</td>
+            <td class="neutral">mutual_information</td>
+            <td class="neutral">0.781</td>
+            <td class="neutral">0.302</td>
+            <td class="neutral">0.0012</td>
+            <td class="good">0.0021</td>
+            <td class="left">Useful, but weaker than predictive entropy and std_probs in this project.</td>
+          </tr>
+          <tr>
+            <td class="left">Deep Ensemble</td>
+            <td class="neutral">predictive_entropy</td>
+            <td class="neutral">0.799</td>
+            <td class="bad">0.238</td>
+            <td class="neutral">0.120</td>
+            <td class="good">0.259</td>
+            <td class="left">Best uncertainty score inside the ensemble, but still weaker than MC Dropout.</td>
+          </tr>
+          <tr>
+            <td class="left">Deep Ensemble</td>
+            <td class="neutral">std_probs</td>
+            <td class="bad">0.768</td>
+            <td class="bad">0.226</td>
+            <td class="neutral">0.0198</td>
+            <td class="good">0.0627</td>
+            <td class="left">Moderate error detection only.</td>
+          </tr>
+          <tr>
+            <td class="left">Deep Ensemble</td>
+            <td class="bad">mutual_information</td>
+            <td class="bad">0.741</td>
+            <td class="bad">0.210</td>
+            <td class="neutral">0.0084</td>
+            <td class="good">0.0346</td>
+            <td class="left">Weakest UQ comparison row in the final study.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>4. Triage / Three-Way Warning Comparison</h2>
+      <p class="note">
+        This section answers whether UQ was strong enough to support a stable <code>Alert / Review / No Alert</code> policy on held-out patients.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th class="left">Method</th>
+            <th>Score used</th>
+            <th>Alert rate</th>
+            <th>Review rate</th>
+            <th>No Alert rate</th>
+            <th>Alert precision</th>
+            <th>Alert recall</th>
+            <th>Alert F1</th>
+            <th class="left">Reading</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="left">MC Dropout triage</td>
+            <td class="good">predictive_entropy</td>
+            <td class="good">0.0505</td>
+            <td class="bad">0.0000</td>
+            <td class="neutral">0.9495</td>
+            <td class="good">0.2295</td>
+            <td class="good">0.1822</td>
+            <td class="good">0.2031</td>
+            <td class="left">Still no stable Review class on test, but retains a meaningful alert branch.</td>
+          </tr>
+          <tr>
+            <td class="left">Deep Ensemble triage</td>
+            <td class="neutral">predictive_entropy</td>
+            <td class="bad">0.0043</td>
+            <td class="bad">0.0000</td>
+            <td class="neutral">0.9957</td>
+            <td class="bad">0.1613</td>
+            <td class="bad">0.0108</td>
+            <td class="bad">0.0203</td>
+            <td class="left">Too conservative; effectively failed to produce a useful third decision state.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>5. Report-Ready Takeaway</h2>
+      <ul>
+        <li>The main final model was the tuned and calibrated deterministic <code>CNN+LSTM</code>, not MC Dropout inference.</li>
+        <li><code>MC Dropout</code> was used separately for uncertainty estimation and gave the best UQ result, especially with <code>predictive_entropy</code>.</li>
+        <li>The strongest UQ claim we can make is <strong>error awareness</strong>: wrong predictions are more uncertain.</li>
+        <li>The current data do <strong>not</strong> support a strong claim that a stable three-way warning policy has been achieved on held-out patients.</li>
+      </ul>
+      <p class="small">
+        Sources: <code>runs/cnn_lstm_seq6_stride2_v1/metrics.json</code>,
+        <code>runs/cnn_lstm_seq6_stride2_v1/calibration_auto/calibration_metrics.json</code>,
+        <code>runs/cnn_lstm_seq6_stride2_v1/uq_mcdropout_mc20_compare/uq_metrics.json</code>,
+        <code>runs/cnn_lstm_seq6_stride2_v1/uq_mcdropout_mc20_triage/uq_metrics.json</code>,
+        <code>runs/deep_ensemble_seq6_stride2_v2/ensemble_uq/ensemble_metrics.json</code>.
+      </p>
+    </div>
+  </div>
+</body>
+</html>

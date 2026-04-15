@@ -29,6 +29,12 @@ except ImportError:  # pragma: no cover - optional dependency
 DEFAULT_PROCESSED_DIR = Path(r"D:\CHB-MIT-Data\processed")
 DEFAULT_SPLIT_FILE = Path(r"D:\CHB-MIT-Data\splits\patient_split_balanced.json")
 DEFAULT_OUTPUT_DIR = Path(r"E:\CHB-MIT\runs\cnn_lstm")
+DEFAULT_OUTPUT_DIRS = {
+    "lstm": DEFAULT_OUTPUT_DIR,
+    "gru": Path(r"E:\CHB-MIT\runs\cnn_gru"),
+    "rnn": Path(r"E:\CHB-MIT\runs\cnn_rnn"),
+    "transformer": Path(r"E:\CHB-MIT\runs\cnn_transformer"),
+}
 
 
 def set_seed(seed: int) -> None:
@@ -235,6 +241,207 @@ class CNNLSTMSeizurePredictor(nn.Module):
         outputs, _ = self.lstm(embeddings)
         logits = self.classifier(outputs[:, -1, :])
         return logits.squeeze(1)
+
+
+class CNNGRUSeizurePredictor(nn.Module):
+    def __init__(
+        self,
+        in_channels: int = 18,
+        embedding_dim: int = 128,
+        hidden_size: int = 128,
+        gru_layers: int = 1,
+        dropout: float = 0.2,
+    ):
+        super().__init__()
+        self.encoder = WindowCNNEncoder(
+            in_channels=in_channels,
+            embedding_dim=embedding_dim,
+            dropout=dropout,
+        )
+        self.gru = nn.GRU(
+            input_size=embedding_dim,
+            hidden_size=hidden_size,
+            num_layers=gru_layers,
+            batch_first=True,
+            dropout=dropout if gru_layers > 1 else 0.0,
+        )
+        self.classifier = nn.Sequential(
+            nn.Linear(hidden_size, hidden_size),
+            nn.ReLU(inplace=True),
+            nn.Dropout(dropout),
+            nn.Linear(hidden_size, 1),
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        batch_size, seq_len, channels, samples = x.shape
+        x = x.reshape(batch_size * seq_len, channels, samples)
+        embeddings = self.encoder(x)
+        embeddings = embeddings.reshape(batch_size, seq_len, -1)
+        outputs, _ = self.gru(embeddings)
+        logits = self.classifier(outputs[:, -1, :])
+        return logits.squeeze(1)
+
+
+class CNNRNNSeizurePredictor(nn.Module):
+    def __init__(
+        self,
+        in_channels: int = 18,
+        embedding_dim: int = 128,
+        hidden_size: int = 128,
+        rnn_layers: int = 1,
+        dropout: float = 0.2,
+    ):
+        super().__init__()
+        self.encoder = WindowCNNEncoder(
+            in_channels=in_channels,
+            embedding_dim=embedding_dim,
+            dropout=dropout,
+        )
+        self.rnn = nn.RNN(
+            input_size=embedding_dim,
+            hidden_size=hidden_size,
+            num_layers=rnn_layers,
+            nonlinearity="tanh",
+            batch_first=True,
+            dropout=dropout if rnn_layers > 1 else 0.0,
+        )
+        self.classifier = nn.Sequential(
+            nn.Linear(hidden_size, hidden_size),
+            nn.ReLU(inplace=True),
+            nn.Dropout(dropout),
+            nn.Linear(hidden_size, 1),
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        batch_size, seq_len, channels, samples = x.shape
+        x = x.reshape(batch_size * seq_len, channels, samples)
+        embeddings = self.encoder(x)
+        embeddings = embeddings.reshape(batch_size, seq_len, -1)
+        outputs, _ = self.rnn(embeddings)
+        logits = self.classifier(outputs[:, -1, :])
+        return logits.squeeze(1)
+
+
+class PositionalEncoding(nn.Module):
+    def __init__(self, embedding_dim: int, dropout: float = 0.2, max_len: int = 512):
+        super().__init__()
+        self.dropout = nn.Dropout(dropout)
+
+        position = torch.arange(max_len, dtype=torch.float32).unsqueeze(1)
+        div_term = torch.exp(
+            torch.arange(0, embedding_dim, 2, dtype=torch.float32)
+            * (-np.log(10000.0) / embedding_dim)
+        )
+        pe = torch.zeros(max_len, embedding_dim, dtype=torch.float32)
+        pe[:, 0::2] = torch.sin(position * div_term)
+        pe[:, 1::2] = torch.cos(position * div_term[: pe[:, 1::2].shape[1]])
+        self.register_buffer("pe", pe.unsqueeze(0), persistent=False)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        x = x + self.pe[:, : x.size(1)]
+        return self.dropout(x)
+
+
+class CNNTransformerSeizurePredictor(nn.Module):
+    def __init__(
+        self,
+        in_channels: int = 18,
+        embedding_dim: int = 128,
+        hidden_size: int = 128,
+        transformer_layers: int = 1,
+        transformer_heads: int = 4,
+        dropout: float = 0.2,
+    ):
+        super().__init__()
+        if embedding_dim % transformer_heads != 0:
+            raise ValueError(
+                f"embedding_dim ({embedding_dim}) must be divisible by transformer_heads ({transformer_heads})"
+            )
+
+        classifier_hidden = max(hidden_size, embedding_dim)
+        self.encoder = WindowCNNEncoder(
+            in_channels=in_channels,
+            embedding_dim=embedding_dim,
+            dropout=dropout,
+        )
+        self.positional_encoding = PositionalEncoding(
+            embedding_dim=embedding_dim,
+            dropout=dropout,
+        )
+        encoder_layer = nn.TransformerEncoderLayer(
+            d_model=embedding_dim,
+            nhead=transformer_heads,
+            dim_feedforward=classifier_hidden,
+            dropout=dropout,
+            batch_first=True,
+            norm_first=False,
+        )
+        self.transformer = nn.TransformerEncoder(
+            encoder_layer,
+            num_layers=transformer_layers,
+        )
+        self.classifier = nn.Sequential(
+            nn.Linear(embedding_dim, classifier_hidden),
+            nn.ReLU(inplace=True),
+            nn.Dropout(dropout),
+            nn.Linear(classifier_hidden, 1),
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        batch_size, seq_len, channels, samples = x.shape
+        x = x.reshape(batch_size * seq_len, channels, samples)
+        embeddings = self.encoder(x)
+        embeddings = embeddings.reshape(batch_size, seq_len, -1)
+        embeddings = self.positional_encoding(embeddings)
+        outputs = self.transformer(embeddings)
+        logits = self.classifier(outputs[:, -1, :])
+        return logits.squeeze(1)
+
+
+def build_temporal_model(args) -> tuple[nn.Module, str]:
+    temporal_model = args.temporal_model.lower()
+    if temporal_model == "lstm":
+        return (
+            CNNLSTMSeizurePredictor(
+                embedding_dim=args.embedding_dim,
+                hidden_size=args.hidden_size,
+                lstm_layers=args.temporal_layers,
+                dropout=args.dropout,
+            ),
+            "cnn_lstm",
+        )
+    if temporal_model == "gru":
+        return (
+            CNNGRUSeizurePredictor(
+                embedding_dim=args.embedding_dim,
+                hidden_size=args.hidden_size,
+                gru_layers=args.temporal_layers,
+                dropout=args.dropout,
+            ),
+            "cnn_gru",
+        )
+    if temporal_model == "rnn":
+        return (
+            CNNRNNSeizurePredictor(
+                embedding_dim=args.embedding_dim,
+                hidden_size=args.hidden_size,
+                rnn_layers=args.temporal_layers,
+                dropout=args.dropout,
+            ),
+            "cnn_rnn",
+        )
+    if temporal_model == "transformer":
+        return (
+            CNNTransformerSeizurePredictor(
+                embedding_dim=args.embedding_dim,
+                hidden_size=args.hidden_size,
+                transformer_layers=args.temporal_layers,
+                transformer_heads=args.transformer_heads,
+                dropout=args.dropout,
+            ),
+            "cnn_transformer",
+        )
+    raise ValueError(f"Unsupported temporal_model: {args.temporal_model}")
 
 
 def safe_metric(fn, *args, default=float("nan"), **kwargs):
@@ -521,6 +728,8 @@ def maybe_init_wandb(args, split_stats: dict):
         raise ImportError("wandb is not installed. Install it with `pip install wandb`.")
 
     tags = [tag.strip() for tag in args.wandb_tags.split(",") if tag.strip()]
+    if args.temporal_model not in tags:
+        tags.append(args.temporal_model)
     run = wandb.init(
         project=args.wandb_project,
         entity=args.wandb_entity or None,
@@ -531,7 +740,7 @@ def maybe_init_wandb(args, split_stats: dict):
         config=to_builtin(
             {
                 **vars(args),
-                "model_name": "cnn_lstm",
+                "model_name": f"cnn_{args.temporal_model}",
                 "split_stats": split_stats,
             }
         ),
@@ -558,10 +767,12 @@ def wandb_metric_group(prefix: str, loss: float, metrics: dict) -> dict:
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Train a CNN+LSTM on processed CHB-MIT windows")
+    parser = argparse.ArgumentParser(
+        description="Train a CNN + temporal model on processed CHB-MIT windows"
+    )
     parser.add_argument("--processed-dir", type=Path, default=DEFAULT_PROCESSED_DIR)
     parser.add_argument("--split-file", type=Path, default=DEFAULT_SPLIT_FILE)
-    parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
+    parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--epochs", type=int, default=12)
     parser.add_argument("--batch-size", type=int, default=4)
     parser.add_argument("--num-workers", type=int, default=0)
@@ -574,9 +785,16 @@ def parse_args():
     parser.add_argument("--balanced-sampling", action="store_true")
     parser.add_argument("--seq-len", type=int, default=10)
     parser.add_argument("--seq-stride", type=int, default=1)
+    parser.add_argument(
+        "--temporal-model",
+        type=str,
+        default="lstm",
+        choices=["lstm", "gru", "rnn", "transformer"],
+    )
     parser.add_argument("--embedding-dim", type=int, default=128)
     parser.add_argument("--hidden-size", type=int, default=128)
-    parser.add_argument("--lstm-layers", type=int, default=1)
+    parser.add_argument("--temporal-layers", "--lstm-layers", dest="temporal_layers", type=int, default=1)
+    parser.add_argument("--transformer-heads", type=int, default=4)
     parser.add_argument("--grad-clip-norm", type=float, default=1.0)
     parser.add_argument("--max-train-batches", type=int, default=None)
     parser.add_argument("--max-val-batches", type=int, default=None)
@@ -585,7 +803,7 @@ def parse_args():
     parser.add_argument("--wandb-project", type=str, default="CHB-MIT")
     parser.add_argument("--wandb-entity", type=str, default="")
     parser.add_argument("--wandb-run-name", type=str, default="")
-    parser.add_argument("--wandb-tags", type=str, default="cnn-lstm,chb-mit")
+    parser.add_argument("--wandb-tags", type=str, default="cnn-temporal,chb-mit")
     parser.add_argument("--wandb-notes", type=str, default="")
     parser.add_argument("--wandb-mode", type=str, default="online", choices=["online", "offline", "disabled"])
     parser.add_argument("--wandb-log-artifact", action="store_true")
@@ -594,6 +812,10 @@ def parse_args():
 
 def main():
     args = parse_args()
+    args.temporal_model = args.temporal_model.lower()
+    args.lstm_layers = args.temporal_layers
+    if args.out_dir is None:
+        args.out_dir = DEFAULT_OUTPUT_DIRS[args.temporal_model]
     set_seed(args.seed)
 
     device = torch.device(args.device if args.device == "cpu" or torch.cuda.is_available() else "cpu")
@@ -611,12 +833,8 @@ def main():
 
     run = maybe_init_wandb(args, split_stats)
 
-    model = CNNLSTMSeizurePredictor(
-        embedding_dim=args.embedding_dim,
-        hidden_size=args.hidden_size,
-        lstm_layers=args.lstm_layers,
-        dropout=args.dropout,
-    ).to(device)
+    model, model_name = build_temporal_model(args)
+    model = model.to(device)
     serialized_args = to_builtin(vars(args))
 
     criterion = (
@@ -659,6 +877,7 @@ def main():
         f"val: {split_stats['val']['positive_ratio']:.4f}, "
         f"test: {split_stats['test']['positive_ratio']:.4f}"
     )
+    print(f"Temporal backend: {args.temporal_model}")
     print(f"Sequence length: {args.seq_len} windows")
     print(f"Train pos_weight: {pos_weight:.3f}")
     print(f"Balanced sampling: {args.balanced_sampling}")
@@ -826,6 +1045,8 @@ def main():
     final_test_metrics = classification_metrics(test_final["labels"], test_final["probs"], best_threshold)
 
     summary = {
+        "model_name": model_name,
+        "temporal_model": args.temporal_model,
         "best_epoch": best_epoch,
         "best_threshold": best_threshold,
         "best_val_auprc": best_val_auprc,

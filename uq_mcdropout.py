@@ -14,7 +14,7 @@ from tqdm import tqdm
 
 from train_cnn_lstm import (
     CHBMITSequenceDataset,
-    CNNLSTMSeizurePredictor,
+    build_temporal_model,
     find_best_threshold,
     format_seconds,
     safe_metric,
@@ -89,6 +89,20 @@ def build_eval_loader(
         persistent_workers=num_workers > 0,
     )
     return dataset, loader, patient_ids
+
+
+def build_model_from_checkpoint_args(train_args: dict, device: torch.device) -> nn.Module:
+    # Older checkpoints may not store the generic temporal-model fields.
+    model_args = argparse.Namespace(**train_args)
+    if not hasattr(model_args, "temporal_model"):
+        model_args.temporal_model = "lstm"
+    if not hasattr(model_args, "temporal_layers"):
+        model_args.temporal_layers = int(train_args.get("lstm_layers", 1))
+    if not hasattr(model_args, "transformer_heads"):
+        model_args.transformer_heads = int(train_args.get("transformer_heads", 4))
+
+    model, _ = build_temporal_model(model_args)
+    return model.to(device)
 
 
 def deterministic_predict(
@@ -673,7 +687,7 @@ def plot_triage_policy(path: Path, val_sweep: list[dict], test_sweep: list[dict]
 
 
 def main():
-    parser = argparse.ArgumentParser(description="MC Dropout UQ for a trained CNN+LSTM seizure predictor")
+    parser = argparse.ArgumentParser(description="MC Dropout UQ for a trained temporal seizure predictor")
     parser.add_argument("--run-dir", type=Path, default=DEFAULT_RUN_DIR)
     parser.add_argument("--checkpoint", type=Path, default=None)
     parser.add_argument("--out-dir", type=Path, default=None)
@@ -708,13 +722,7 @@ def main():
     if args.device == "cuda" and not torch.cuda.is_available():
         print("Requested CUDA but it is not available in the current Python environment. Falling back to CPU.")
     device = torch.device(args.device if torch.cuda.is_available() and args.device == "cuda" else "cpu")
-    model = CNNLSTMSeizurePredictor(
-        in_channels=18,
-        embedding_dim=int(train_args["embedding_dim"]),
-        hidden_size=int(train_args["hidden_size"]),
-        lstm_layers=int(train_args["lstm_layers"]),
-        dropout=float(train_args["dropout"]),
-    ).to(device)
+    model = build_model_from_checkpoint_args(train_args, device)
     model.load_state_dict(checkpoint["model_state_dict"])
     model.eval()
 
